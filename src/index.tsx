@@ -7,12 +7,13 @@ import {
 	staticClasses,
 	ToggleField,
 } from "decky-frontend-lib"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { GiPerspectiveDiceSixFacesRandom } from "react-icons/gi"
 
 import {
 	currentUserId,
 	existingApps,
+	holdPanelAtTop,
 	EXCLUDE_COLLECTION_IDS,
 	GameSource,
 	loadSettings,
@@ -46,7 +47,6 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 	>([])
 
 	const topRef = useRef<HTMLDivElement>(null)
-	const [loaded, setLoaded] = useState(false)
 
 	// Comes back empty when TabMaster isn't installed
 	useEffect(() => {
@@ -63,25 +63,12 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 			setLastPick(saved.last_pick)
 		}
 		const report = (e: unknown) => console.error("DeckRoulette:", e)
-		Promise.all([load().catch(report), restore().catch(report)]).finally(
-			() => setLoaded(true)
-		)
+		load().catch(report)
+		restore().catch(report)
 	}, [])
 
-	// Waits for saved data and local collections, since they can add a button at the top
-	useEffect(() => {
-		if (!loaded) return undefined
-		const scrollToTop = () => {
-			let el = topRef.current?.parentElement
-			while (el) {
-				if (el.scrollTop > 0) el.scrollTop = 0
-				el = el.parentElement
-			}
-		}
-		// Repeated because Steam can restore the scroll position late
-		const timers = [50, 150, 350].map((ms) => setTimeout(scrollToTop, ms))
-		return () => timers.forEach(clearTimeout)
-	}, [loaded])
+	// Layout effect: runs before the panel is first painted
+	useLayoutEffect(() => holdPanelAtTop(topRef.current), [])
 
 	const installedSource: GameSource | null = localGames
 		? {

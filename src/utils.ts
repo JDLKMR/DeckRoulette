@@ -64,6 +64,23 @@ export const existingApps = (appIds: number[]): number[] => {
 	return appIds.filter((id) => !!appStore.GetAppOverviewByAppID(id))
 }
 
+/** Puts the panel at the top now, and again the moment anything scrolls it while
+ *	it settles. A scroll event arrives before that position is drawn. */
+export function holdPanelAtTop(from: Element | null): () => void {
+	const parents: Element[] = [];
+	for (let el = from?.parentElement; el; el = el.parentElement) parents.push(el);
+	const toTop = () => parents.forEach((el) => { if (el.scrollTop > 0) el.scrollTop = 0; });
+	const stop = () => parents.forEach((el) => el.removeEventListener("scroll", toTop));
+	toTop();
+	parents.forEach((el) => el.addEventListener("scroll", toTop));
+	const timers = [50, 150, 350].map((ms) => setTimeout(toTop, ms));
+	timers.push(setTimeout(stop, 400));
+	return () => {
+		timers.forEach(clearTimeout);
+		stop();
+	};
+}
+
 export const randomIndex = (max: number) => Math.floor(Math.random() * max)
 
 const launchGame = (appId: number) => {
