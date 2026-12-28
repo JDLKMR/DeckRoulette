@@ -11,13 +11,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { GiPerspectiveDiceSixFacesRandom } from "react-icons/gi"
 
 import {
-	currentUserId,
+	cache,
+	ensureSettings,
 	existingApps,
 	holdPanelAtTop,
 	EXCLUDE_COLLECTION_IDS,
 	GameSource,
-	loadSettings,
-	LocalCollection,
+	refreshLocalCollections,
 	navigateToRandomGame,
 	saveSetting,
 } from "./utils"
@@ -39,32 +39,22 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 
 	const installedIds = new Set(allInstalled.map((app) => app.appid))
 
-	const [autoLaunch, setAutoLaunch] = useState<boolean>(false)
-
-	const [lastPick, setLastPick] = useState<string | null>(null)
-	const [localCollections, setLocalCollections] = useState<
-		LocalCollection[]
-	>([])
+	const [autoLaunch, setAutoLaunch] = useState<boolean>(cache.autoLaunch)
+	const [lastPick, setLastPick] = useState(cache.lastPick)
+	const [localCollections, setLocalCollections] = useState(
+		cache.localCollections
+	)
 
 	const topRef = useRef<HTMLDivElement>(null)
 
-	// Comes back empty when TabMaster isn't installed
 	useEffect(() => {
-		const load = async () => {
-			const res = await serverApi.callPluginMethod<
-				{ user_id: string },
-				LocalCollection[]
-			>("get_local_collections", { user_id: currentUserId() })
-			if (res.success) setLocalCollections(res.result)
-		}
-		const restore = async () => {
-			const saved = await loadSettings(serverApi)
-			setAutoLaunch(saved.auto_launch === true)
-			setLastPick(saved.last_pick)
-		}
-		const report = (e: unknown) => console.error("DeckRoulette:", e)
-		load().catch(report)
-		restore().catch(report)
+		ensureSettings(serverApi).then(() => {
+			setAutoLaunch(cache.autoLaunch)
+			setLastPick(cache.lastPick)
+		})
+		refreshLocalCollections(serverApi).then(() =>
+			setLocalCollections(cache.localCollections)
+		)
 	}, [])
 
 	// Layout effect: runs before the panel is first painted
@@ -116,6 +106,7 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 				onClick={() => {
 					if (source.appIds.length) {
 						saveSetting(serverApi, "last_pick", source.key)
+						cache.lastPick = source.key
 						setLastPick(source.key)
 					}
 					navigateToRandomGame(source.appIds, autoLaunch, installedIds)
@@ -170,6 +161,7 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 						description="Launch the random game right away (installed games only)"
 						checked={autoLaunch}
 						onChange={(value) => {
+							cache.autoLaunch = value
 							setAutoLaunch(value)
 							saveSetting(serverApi, "auto_launch", value)
 						}}
@@ -239,6 +231,9 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 }
 
 export default definePlugin((serverApi: ServerAPI) => {
+	ensureSettings(serverApi)
+	refreshLocalCollections(serverApi)
+
 	return {
 		title: <div className={staticClasses.Title}>DeckRoulette</div>,
 		content: <DeckRoulette serverApi={serverApi} />,

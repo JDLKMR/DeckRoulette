@@ -81,6 +81,46 @@ export function holdPanelAtTop(from: Element | null): () => void {
 	};
 }
 
+// Held in memory from plugin start, so the panel's first frame is already complete
+export const cache = {
+	autoLaunch: false,
+	lastPick: null as string | null,
+	localCollections: [] as LocalCollection[],
+}
+
+const report = (e: unknown) => console.error("DeckRoulette:", e)
+
+let settingsRequest: Promise<void> | null = null
+
+// Reads settings.json once (retrying next time if it fails); the cache leads after that
+export const ensureSettings = (serverApi: ServerAPI): Promise<void> => {
+	if (!settingsRequest) {
+		settingsRequest = loadSettings(serverApi)
+			.then((saved) => {
+				cache.autoLaunch = saved.auto_launch === true
+				cache.lastPick = saved.last_pick
+			})
+			.catch((e) => {
+				settingsRequest = null
+				report(e)
+			})
+	}
+	return settingsRequest
+}
+
+// Comes back empty when TabMaster isn't installed
+export const refreshLocalCollections = async (serverApi: ServerAPI) => {
+	try {
+		const res = await serverApi.callPluginMethod<
+			{ user_id: string },
+			LocalCollection[]
+		>("get_local_collections", { user_id: currentUserId() })
+		if (res.success) cache.localCollections = res.result
+	} catch (e) {
+		report(e)
+	}
+}
+
 export const randomIndex = (max: number) => Math.floor(Math.random() * max)
 
 const launchGame = (appId: number) => {
