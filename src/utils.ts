@@ -1,29 +1,54 @@
-import { Router } from "decky-frontend-lib"
+import { Router, ServerAPI } from "decky-frontend-lib"
 
 export const EXCLUDE_COLLECTION_IDS = ["local-install", "uncategorized"]
 
-const AUTO_LAUNCH_KEY = "deck-roulette-auto-launch"
+type SavedSettings = { auto_launch: boolean | null; last_pick: string | null }
 
-const LAST_PICK_KEY = "deck-roulette-last-pick"
+// Where versions up to 1.2.2 kept these in browser storage
+const LEGACY_KEYS: [keyof SavedSettings, string][] = [
+	["auto_launch", "deck-roulette-auto-launch"],
+	["last_pick", "deck-roulette-last-pick"],
+]
 
 export type LocalCollection = { id: string; name: string; apps: number[] }
 
 export type GameSource = { key: string; name: string; appIds: number[] }
 
-export const loadLastPick = (): string | null => {
-	try {
-		return window.localStorage.getItem(LAST_PICK_KEY)
-	} catch (e) {
-		return null
-	}
+export const saveSetting = async (
+	serverApi: ServerAPI,
+	key: keyof SavedSettings,
+	value: boolean | string
+): Promise<boolean> => {
+	const res = await serverApi.callPluginMethod<
+		{ key: string; value: boolean | string },
+		null
+	>("save_setting", { key, value })
+	if (!res.success) console.error("DeckRoulette: could not save", key)
+	return res.success
 }
 
-export const saveLastPick = (key: string) => {
-	try {
-		window.localStorage.setItem(LAST_PICK_KEY, key)
-	} catch (e) {
-		console.error("DeckRoulette: could not save last pick", e)
+export const loadSettings = async (
+	serverApi: ServerAPI
+): Promise<SavedSettings> => {
+	const res = await serverApi.callPluginMethod<{}, SavedSettings>(
+		"get_settings",
+		{}
+	)
+	if (!res.success) throw new Error(String(res.result))
+	const settings = res.result
+
+	// Move old values across once; keep them if the save fails
+	for (const [key, legacyKey] of LEGACY_KEYS) {
+		const old = window.localStorage.getItem(legacyKey)
+		if (old === null) continue
+		if (settings[key] === null) {
+			const value = key === "auto_launch" ? old === "true" : old
+			if (!(await saveSetting(serverApi, key, value))) continue
+			Object.assign(settings, { [key]: value })
+		}
+		window.localStorage.removeItem(legacyKey)
 	}
+	return settings
 }
 
 // TabMaster keys its data by the 32-bit Steam account ID
@@ -40,22 +65,6 @@ export const existingApps = (appIds: number[]): number[] => {
 }
 
 export const randomIndex = (max: number) => Math.floor(Math.random() * max)
-
-export const loadAutoLaunch = (): boolean => {
-	try {
-		return window.localStorage.getItem(AUTO_LAUNCH_KEY) === "true"
-	} catch (e) {
-		return false
-	}
-}
-
-export const saveAutoLaunch = (value: boolean) => {
-	try {
-		window.localStorage.setItem(AUTO_LAUNCH_KEY, value ? "true" : "false")
-	} catch (e) {
-		console.error("DeckRoulette: could not save setting", e)
-	}
-}
 
 const launchGame = (appId: number) => {
 	try {

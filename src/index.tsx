@@ -15,12 +15,10 @@ import {
 	existingApps,
 	EXCLUDE_COLLECTION_IDS,
 	GameSource,
-	loadAutoLaunch,
-	loadLastPick,
+	loadSettings,
 	LocalCollection,
 	navigateToRandomGame,
-	saveAutoLaunch,
-	saveLastPick,
+	saveSetting,
 } from "./utils"
 
 const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
@@ -40,9 +38,9 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 
 	const installedIds = new Set(allInstalled.map((app) => app.appid))
 
-	const [autoLaunch, setAutoLaunch] = useState<boolean>(loadAutoLaunch())
+	const [autoLaunch, setAutoLaunch] = useState<boolean>(false)
 
-	const [lastPick, setLastPick] = useState(loadLastPick())
+	const [lastPick, setLastPick] = useState<string | null>(null)
 	const [localCollections, setLocalCollections] = useState<
 		LocalCollection[]
 	>([])
@@ -59,17 +57,18 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 			>("get_local_collections", { user_id: currentUserId() })
 			if (res.success) setLocalCollections(res.result)
 		}
-		load()
-			.catch((e) =>
-				console.error(
-					"DeckRoulette: could not load local collections",
-					e
-				)
-			)
-			.finally(() => setLoaded(true))
+		const restore = async () => {
+			const saved = await loadSettings(serverApi)
+			setAutoLaunch(saved.auto_launch === true)
+			setLastPick(saved.last_pick)
+		}
+		const report = (e: unknown) => console.error("DeckRoulette:", e)
+		Promise.all([load().catch(report), restore().catch(report)]).finally(
+			() => setLoaded(true)
+		)
 	}, [])
 
-	// Waits for local collections, since they can add a button at the top
+	// Waits for saved data and local collections, since they can add a button at the top
 	useEffect(() => {
 		if (!loaded) return undefined
 		const scrollToTop = () => {
@@ -79,19 +78,8 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 				el = el.parentElement
 			}
 		}
-		// Select the first item too, or Steam scrolls back to the old selection
-		const focusFirst = () => {
-			topRef.current
-				?.querySelector<HTMLElement>('button, [tabindex="0"]')
-				?.focus()
-			scrollToTop()
-		}
 		// Repeated because Steam can restore the scroll position late
-		const timers = [
-			setTimeout(focusFirst, 50),
-			setTimeout(scrollToTop, 150),
-			setTimeout(scrollToTop, 350),
-		]
+		const timers = [50, 150, 350].map((ms) => setTimeout(scrollToTop, ms))
 		return () => timers.forEach(clearTimeout)
 	}, [loaded])
 
@@ -140,7 +128,7 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 				label={label}
 				onClick={() => {
 					if (source.appIds.length) {
-						saveLastPick(source.key)
+						saveSetting(serverApi, "last_pick", source.key)
 						setLastPick(source.key)
 					}
 					navigateToRandomGame(source.appIds, autoLaunch, installedIds)
@@ -196,7 +184,7 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 						checked={autoLaunch}
 						onChange={(value) => {
 							setAutoLaunch(value)
-							saveAutoLaunch(value)
+							saveSetting(serverApi, "auto_launch", value)
 						}}
 					/>
 				</PanelSectionRow>

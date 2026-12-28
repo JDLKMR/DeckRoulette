@@ -7,6 +7,9 @@ from settings import SettingsManager
 # or add the `decky-loader/plugin` path to `python.analysis.extraPaths` in `.vscode/settings.json`
 import decky_plugin
 
+# DeckRoulette's own settings: settings.json in the plugin's settings folder
+store = SettingsManager(name="settings", settings_directory=decky_plugin.DECKY_PLUGIN_SETTINGS_DIR)
+
 
 class Plugin:
     game_lists = SettingsManager("deck-roulette", os.path.join(decky_plugin.DECKY_PLUGIN_SETTINGS_DIR, "gameLists.json"))
@@ -46,6 +49,13 @@ class Plugin:
         except Exception as e:
             decky_plugin.logger.error(f"Could not read TabMaster local collections: {e}")
         return []
+
+    async def get_settings(self):
+        store.read()
+        return {key: store.getSetting(key, None) for key in ("auto_launch", "last_pick")}
+
+    async def save_setting(self, key, value):
+        store.setSetting(key, value)
 
     # # Get Game Lists
     # async def get_game_lists(self):
