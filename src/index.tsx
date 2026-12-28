@@ -7,14 +7,20 @@ import {
 	staticClasses,
 	ToggleField,
 } from "decky-frontend-lib"
-import React, { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { GiPerspectiveDiceSixFacesRandom } from "react-icons/gi"
 
 import {
+	currentUserId,
+	existingApps,
 	EXCLUDE_COLLECTION_IDS,
+	GameSource,
 	loadAutoLaunch,
+	loadLastPick,
+	LocalCollection,
 	navigateToRandomGame,
 	saveAutoLaunch,
+	saveLastPick,
 } from "./utils"
 
 const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
@@ -35,6 +41,115 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 	const installedIds = new Set(allInstalled.map((app) => app.appid))
 
 	const [autoLaunch, setAutoLaunch] = useState<boolean>(loadAutoLaunch())
+
+	const [lastPick, setLastPick] = useState(loadLastPick())
+	const [localCollections, setLocalCollections] = useState<
+		LocalCollection[]
+	>([])
+
+	const topRef = useRef<HTMLDivElement>(null)
+	const [loaded, setLoaded] = useState(false)
+
+	// Comes back empty when TabMaster isn't installed
+	useEffect(() => {
+		const load = async () => {
+			const res = await serverApi.callPluginMethod<
+				{ user_id: string },
+				LocalCollection[]
+			>("get_local_collections", { user_id: currentUserId() })
+			if (res.success) setLocalCollections(res.result)
+		}
+		load()
+			.catch((e) =>
+				console.error(
+					"DeckRoulette: could not load local collections",
+					e
+				)
+			)
+			.finally(() => setLoaded(true))
+	}, [])
+
+	// Waits for local collections, since they can add a button at the top
+	useEffect(() => {
+		if (!loaded) return undefined
+		const scrollToTop = () => {
+			let el = topRef.current?.parentElement
+			while (el) {
+				if (el.scrollTop > 0) el.scrollTop = 0
+				el = el.parentElement
+			}
+		}
+		// Select the first item too, or Steam scrolls back to the old selection
+		const focusFirst = () => {
+			topRef.current
+				?.querySelector<HTMLElement>('button, [tabindex="0"]')
+				?.focus()
+			scrollToTop()
+		}
+		// Repeated because Steam can restore the scroll position late
+		const timers = [
+			setTimeout(focusFirst, 50),
+			setTimeout(scrollToTop, 150),
+			setTimeout(scrollToTop, 350),
+		]
+		return () => timers.forEach(clearTimeout)
+	}, [loaded])
+
+	const installedSource: GameSource | null = localGames
+		? {
+				key: "installed",
+				name: localGames.displayName,
+				appIds: allInstalled.map((app) => app.appid),
+		  }
+		: null
+
+	const allSource: GameSource = {
+		key: "all",
+		name: myGamesCollection.displayName,
+		appIds: myGamesCollection.visibleApps.map((app) => app.appid),
+	}
+
+	const steamSources: GameSource[] = collections
+		.filter((c) => !EXCLUDE_COLLECTION_IDS.includes(c.id))
+		.map((c) => ({
+			key: `steam:${c.id}`,
+			name: c.displayName,
+			appIds: c.visibleApps.map((app) => app.appid),
+		}))
+
+	const localSources: GameSource[] = localCollections
+		.map((c) => ({
+			key: `local:${c.id}`,
+			name: c.name,
+			appIds: existingApps(c.apps),
+		}))
+		.filter((c) => c.appIds.length > 0)
+
+	// Undefined if the saved collection has since been deleted
+	const lastSource = [
+		installedSource,
+		allSource,
+		...steamSources,
+		...localSources,
+	].find((source) => source?.key === lastPick)
+
+	const sourceButton = (source: GameSource, label?: string) => (
+		<PanelSectionRow key={source.key}>
+			<ButtonItem
+				layout="below"
+				label={label}
+				onClick={() => {
+					if (source.appIds.length) {
+						saveLastPick(source.key)
+						setLastPick(source.key)
+					}
+					navigateToRandomGame(source.appIds, autoLaunch, installedIds)
+				}}
+			>
+				{source.name} ({source.appIds.length})
+			</ButtonItem>
+		</PanelSectionRow>
+	)
 
 	/* Uncomment to enable in-plugin custom lists
 	const [customLists, setCustomLists] = useState<{
@@ -71,8 +186,9 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
   */
 
 	return (
-		<div>
+		<div ref={topRef}>
 			<PanelSection title="Random Game">
+				{lastSource ? sourceButton(lastSource, "Last picked") : null}
 				<PanelSectionRow>
 					<ToggleField
 						label="Auto-launch game"
@@ -84,39 +200,8 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 						}}
 					/>
 				</PanelSectionRow>
-				{localGames ? (
-					<PanelSectionRow>
-						<ButtonItem
-							layout="below"
-							onClick={() =>
-								navigateToRandomGame(
-									allInstalled.map((app) => app.appid),
-									autoLaunch,
-									installedIds
-								)
-							}
-						>
-							{localGames.displayName} ({allInstalled.length})
-						</ButtonItem>
-					</PanelSectionRow>
-				) : null}
-				<PanelSectionRow>
-					<ButtonItem
-						layout="below"
-						onClick={() =>
-							navigateToRandomGame(
-								myGamesCollection.visibleApps.map(
-									(app) => app.appid
-								),
-								autoLaunch,
-								installedIds
-							)
-						}
-					>
-						{myGamesCollection.displayName} (
-						{myGamesCollection.visibleApps.length})
-					</ButtonItem>
-				</PanelSectionRow>
+				{installedSource ? sourceButton(installedSource) : null}
+				{sourceButton(allSource)}
 			</PanelSection>
 			{/* <PanelSection title="Custom Game Lists">
 				{customLists
@@ -167,32 +252,13 @@ const DeckRoulette = ({ serverApi }: { serverApi: ServerAPI }) => {
 				</PanelSectionRow>
 			</PanelSection> */}
 			<PanelSection title="Steam Collections">
-				{collections.map((collection) => (
-					<React.Fragment key={collection.id}>
-						{EXCLUDE_COLLECTION_IDS.includes(
-							collection.id
-						) ? null : (
-							<PanelSectionRow>
-								<ButtonItem
-									layout="below"
-									onClick={() =>
-										navigateToRandomGame(
-											collection.visibleApps.map(
-												(app) => app.appid
-											),
-											autoLaunch,
-											installedIds
-										)
-									}
-								>
-									{collection.displayName} (
-									{collection.visibleApps.length})
-								</ButtonItem>
-							</PanelSectionRow>
-						)}
-					</React.Fragment>
-				))}
+				{steamSources.map((source) => sourceButton(source))}
 			</PanelSection>
+			{localSources.length > 0 ? (
+				<PanelSection title="Local Collections">
+					{localSources.map((source) => sourceButton(source))}
+				</PanelSection>
+			) : null}
 		</div>
 	)
 }

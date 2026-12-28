@@ -1,3 +1,4 @@
+import json
 import os
 from settings import SettingsManager
 
@@ -22,6 +23,29 @@ class Plugin:
     async def _unload(self):
         decky_plugin.logger.info("Goodbye World!")
         pass
+
+    # Read-only: returns TabMaster's Local Collections for this user, or [] if
+    # TabMaster isn't installed or has none
+    async def get_local_collections(self, user_id):
+        plugins_dir = os.path.dirname(decky_plugin.DECKY_PLUGIN_DIR)
+        settings_root = os.path.dirname(decky_plugin.DECKY_PLUGIN_SETTINGS_DIR)
+        try:
+            for folder in os.listdir(plugins_dir):
+                try:
+                    with open(os.path.join(plugins_dir, folder, "plugin.json"), encoding="utf-8") as f:
+                        if json.load(f).get("name") != "TabMaster":
+                            continue
+                except (OSError, ValueError):
+                    continue
+                with open(os.path.join(settings_root, folder, "settings.json"), encoding="utf-8") as f:
+                    user = json.load(f).get("usersDict", {}).get(user_id, {})
+                return [
+                    {"id": key, "name": value["name"], "apps": value["apps"]}
+                    for key, value in user.get("local_collections", {}).items()
+                ]
+        except Exception as e:
+            decky_plugin.logger.error(f"Could not read TabMaster local collections: {e}")
+        return []
 
     # # Get Game Lists
     # async def get_game_lists(self):
