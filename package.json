@@ -1,6 +1,6 @@
 {
 	"name": "deckroulette",
-	"version": "1.2.0",
+	"version": "1.2.1",
 	"description": "A Decky Loader plugin that lets you select or launch a random game from your library or a collection.",
 	"scripts": {
 		"build": "shx rm -rf dist && rollup -c",
